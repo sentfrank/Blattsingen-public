@@ -424,7 +424,7 @@ body.regopen{overflow:hidden}
   <span class="label">Kammerchor · Blattsingen · 8 Wochen · ca. 30 Min. täglich</span>
   <h1>Vom Blatt in acht Wochen</h1>
   <p class="lead">Ein Übeplan, der Gehör, Treffsicherheit und Rhythmus Woche für Woche aufbaut, und ein Trainer, der dir Tonleitern, Intervalle und kurze Lesemelodien direkt im Browser vorspielt.</p>
-  <span class="appver">App-Version S1.19.1 · 27.11.2026 · Strato (Build 90)</span>
+  <span class="appver">App-Version S1.20.0 · 07.12.2026 · Strato (Build 91)</span>
   <nav><a href="#routine">Tagesroutine</a><a href="#plan">8-Wochen-Plan</a><a href="#einsingen">Einsingen</a><a href="#trainer">Trainer</a><a href="#noten">Meine Noten</a><a href="#uebung">Übungsblätter</a><a href="#theorie">Theorie</a><a href="#material">Übematerial</a></nav>
 </header>
 
@@ -1410,6 +1410,7 @@ body.regopen{overflow:hidden}
           <label class="donebox"><input type="checkbox" id="pLoop"> Wiederholen</label>
           <label class="donebox"><input type="checkbox" id="pFollow" checked> Noten mitblättern</label>
           <label class="donebox"><input type="checkbox" id="pRep" checked> Wiederholungen beachten</label>
+          <div class="field" id="pVerseF" hidden><label class="label" for="pVerse">Strophen</label><select id="pVerse"></select></div>
           <div class="field wide"><label class="label" for="pOrder">Eigener Ablauf (optional)</label><input type="text" id="pOrder" placeholder="z. B. 1-16, 1-8, 17-32" autocapitalize="off" spellcheck="false"></div>
           <p class="hint" id="pRepInfo"></p>
         </div>
@@ -3971,7 +3972,8 @@ function parseMusicXML(text,DOMP){
           const lyE=kids(E,"lyric").sort((a,b)=>(+a.getAttribute("number")||1)-(+b.getAttribute("number")||1))[0];
           let ly=null; if(lyE){ const tx=kids(lyE,"text").map(t=>t.textContent).join(""); const sy=txt(lyE,"syllabic"); if(tx) ly=tx+((sy==="begin"||sy==="middle")?"-":""); }
           const lph=lyE&&lyE.getAttribute("ph");   // Aussprache aus dem Wörterbuch (vom Konverter)
-          ev.push({off:start,d,m:12*(oct+1)+(STEP[st]||0)+alter,v:txt(E,"voice")||"1",ties,slurs,step:st,alt:alter,oct,ly,lph});
+          let lys=null; kids(E,"lyric").forEach(L=>{ const tx=kids(L,"text").map(t=>t.textContent).join(""); if(!tx) return; const sy=txt(L,"syllabic"); (lys||(lys={}))[L.getAttribute("number")||"1"]=tx+((sy==="begin"||sy==="middle")?"-":""); });
+          ev.push({off:start,d,m:12*(oct+1)+(STEP[st]||0)+alter,v:txt(E,"voice")||"1",ties,slurs,step:st,alt:alter,oct,ly,lph,lys});
         }
       });
       ms.push({len:Math.max(maxPos,pos),nom,ev,tempos,time,n:M.getAttribute("number"),fifths,div,rp});
@@ -4013,7 +4015,7 @@ function parseMusicXML(text,DOMP){
           return;
         }
         if(stop) delete slurOpen[e.v+":"+stop.n];
-        const n={q:start,d,m:e.m,s:e.step,a:e.alt,o:e.oct}; if(e.ly) n.t=e.ly; if(e.ly&&e.lph) n.ph=e.lph; arr.push(n); prevOf[e.v]=n;
+        const n={q:start,d,m:e.m,s:e.step,a:e.alt,o:e.oct}; if(e.ly) n.t=e.ly; if(e.ly&&e.lph) n.ph=e.lph; if(e.lys) n.lys=e.lys; arr.push(n); prevOf[e.v]=n;
         if(e.ties.includes("start")) ties[key]=n;
         e.slurs.filter(x=>x.t==="start").forEach(x=>{ slurOpen[e.v+":"+x.n]=n; });
       });
@@ -4089,6 +4091,11 @@ function finishScore(sc){
   sc.parts=sc.parts.filter(p=>p.notes.length).map(p=>{ const o={name:p.name,notes:p.notes.slice().sort((a,b)=>a.q-b.q||a.m-b.m)}; if(p.drum) o.drum=true; return o; });
   if(!sc.parts.length) throw new Error("In der Datei wurden keine Noten gefunden.");
   sc.lyr=sc.parts.some(p=>p.notes.some(n=>n.t));
+  // Strophen: Textzeilen (lyric number), die in vielen Noten vorkommen; je Note ts[Strophe]
+  { const cnt={}; sc.parts.forEach(p=>p.notes.forEach(n=>{ if(n.lys) Object.keys(n.lys).forEach(k=>cnt[k]=(cnt[k]||0)+1); }));
+    const mx_=Math.max(0,...Object.values(cnt)), vs=Object.keys(cnt).filter(k=>cnt[k]>=Math.max(4,0.3*mx_)).sort((a,b)=>(+a||0)-(+b||0));
+    sc.verses=vs.length>1?vs.length:1;
+    sc.parts.forEach(p=>p.notes.forEach(n=>{ if(n.lys&&vs.length>1) n.ts=vs.map(k=>n.lys[k]||""); delete n.lys; })); }
   sc.tempos=sc.tempos.slice().sort((a,b)=>a.q-b.q);
   const tm=[]; sc.tempos.forEach(t=>{ if(tm.length&&Math.abs(tm[tm.length-1].q-t.q)<1e-6) tm[tm.length-1]=t; else tm.push(t); });
   if(!tm.length||tm[0].q>0) tm.unshift({q:0,bpm:tm.length?tm[0].bpm:sc.defBpm});
@@ -4139,7 +4146,7 @@ function manualOrder(sc,txt){
   txt.split(/[,;]+/).forEach(part=>{ const m=part.trim().match(/^(\S+?)\s*(?:[-–]\s*(\S+))?$/); if(!m) return; const a=idx(m[1]), b=m[2]?idx(m[2]):a; if(a<0||b<0) return; for(let i=a;i<=b;i++) out.push(i); });
   return out.length?out:null;
 }
-function unroll(sc,order){
+function unroll(sc,order,vers){
   if(!order) return sc;
   const ms=sc.measures, out={title:sc.title,fifths:sc.fifths,fmt:sc.fmt,lyr:sc.lyr,parts:sc.parts.map(p=>p.drum?{name:p.name,drum:true,notes:[]}:{name:p.name,notes:[]}),measures:[],tempos:[],times:[],unrolled:true};
   const seen={}; let q=0;
@@ -4147,11 +4154,14 @@ function unroll(sc,order){
   order.forEach((k,j)=>{
     const m=ms[k], nx=ms[k+1], len=(nx?nx.q:m.q+4)-m.q, sh=q-m.q, cont=order[j+1]===k+1;
     seen[k]=(seen[k]||0)+1;
-    out.measures.push({q,n:m.n,len,src:k,pass:seen[k]});
+    const vv=vers?vers[j]:null;
+    out.measures.push({q,n:m.n,len,src:k,pass:seen[k],verse:vv});
     out.tempos.push({q,bpm:tm.bpmAt(m.q)});
     const t=timeAt(sc,m.q); if(!out.times.length||out.times[out.times.length-1].num!==t.num||out.times[out.times.length-1].den!==t.den) out.times.push({q,num:t.num,den:t.den});
     sc.parts.forEach((p,pi)=>{ for(const n of p.notes){ if(n.q<m.q-1e-6) continue; if(n.q>=m.q+len-1e-6) break;
-      out.parts[pi].notes.push(Object.assign({},n,{q:n.q+sh,d:cont?n.d:Math.min(n.d,m.q+len-n.q)})); } });
+      const nn=Object.assign({},n,{q:n.q+sh,d:cont?n.d:Math.min(n.d,m.q+len-n.q)});
+      if(vv!=null&&n.ts){ const t=n.ts[vv]; if(t) nn.t=t; else delete nn.t; if(vv>0) delete nn.ph; }
+      out.parts[pi].notes.push(nn); } });
     q+=len;
   });
   out.measures.push({q,n:"Ende",end:true});
@@ -4164,6 +4174,14 @@ function plBuild(p){
   const mx=p.mix||{}; let order=null;
   if(mx.order) order=manualOrder(sc,mx.order);
   else if(mx.repeats!==false) order=repOrder(sc);
+  const V=sc.verses||1;
+  if(V>1){   // mehrere Strophen: nacheinander (Standard) oder eine bestimmte
+    const base=order||sc.measures.filter(m=>!m.end).map((m,i)=>i), sel=mx.strophe==null?"all":String(mx.strophe);
+    let o=[], vers=[];
+    if(sel==="all") for(let v=0;v<V;v++){ o=o.concat(base); vers=vers.concat(base.map(()=>v)); }
+    else { const v=Math.min(V-1,Math.max(0,+sel||0)); o=base; vers=base.map(()=>v); }
+    NL.play=unroll(sc,o,vers); return;
+  }
   NL.play=order?unroll(sc,order):sc;
 }
 function srcOf(mi){ const sc=SC(), m=sc&&sc.measures[mi]; return m&&m.src!=null?m.src:mi; }
@@ -4505,7 +4523,7 @@ function flTap(ev,pi){
 
 
 /* --- Übeansicht und Mitlese-Status --- */
-const APP_VERSION="S1.19.1 · 27.11.2026 · Strato (Build 90)";
+const APP_VERSION="S1.20.0 · 07.12.2026 · Strato (Build 91)";
 function flStateText(){
   const p=NL.cur; if(!p) return "";
   if(!p.pdf) return p.scoreXml?"Mitlesen in der Notenansicht: der aktuelle Takt ist markiert.":"Keine PDF zu diesem Stück – Mitlesen nicht möglich.";
@@ -4659,7 +4677,9 @@ function plSetup(p){
   const sel=$("pMine"); sel.innerHTML='<option value="-1">keine</option>'+mx.parts.map((pt,i)=>'<option value="'+i+'"></option>').join("");
   [...sel.options].slice(1).forEach((o,i)=>o.textContent=mx.parts[i].name);
   sel.value=String(mx.mine); $("pMode").value=mx.mode; $("pTempo").value=mx.tempo; $("pCount").checked=mx.countIn; $("pLoop").checked=mx.loop; $("pCar").checked=!!mx.car;
-  $("pFrom").value=mx.from; $("pTo").value=mx.to; $("pRep").checked=mx.repeats!==false; $("pVowBox").hidden=false; $("pVow").disabled=!sc.lyr; $("pVowBox").title=sc.lyr?"Die Stimmen singen den Liedtext mit Vokalen und Konsonanten.":"In diesem Stück ist kein Liedtext hinterlegt. „PDF erneut in Stimmen umwandeln“ mit „Liedtext mit erkennen“ holt ihn dazu."; $("pVow").checked=!!mx.vowels; $("pLyr").hidden=true; $("pOrder").value=mx.order||"";
+  $("pFrom").value=mx.from; $("pTo").value=mx.to; $("pRep").checked=mx.repeats!==false;
+  { const V=(p.score&&p.score.verses)||1, vs=$("pVerse"); $("pVerseF").hidden=V<2;
+    if(V>1){ vs.innerHTML='<option value="all">alle nacheinander (1–'+V+')</option>'+Array.from({length:V},(_,i)=>'<option value="'+i+'">nur '+(i+1)+'. Strophe</option>').join(""); vs.value=mx.strophe==null?"all":String(mx.strophe); } } $("pVowBox").hidden=false; $("pVow").disabled=!sc.lyr; $("pVowBox").title=sc.lyr?"Die Stimmen singen den Liedtext mit Vokalen und Konsonanten.":"In diesem Stück ist kein Liedtext hinterlegt. „PDF erneut in Stimmen umwandeln“ mit „Liedtext mit erkennen“ holt ihn dazu."; $("pVow").checked=!!mx.vowels; $("pLyr").hidden=true; $("pOrder").value=mx.order||"";
   { const o=repOrder(p.score); $("pRepInfo").textContent=sc.unrolled?("Spielfolge: "+(sc.measures.length-1)+" Takte"+(mx.order?" (eigener Ablauf)":" mit Wiederholungen")):(o?"":"Keine Wiederholungszeichen erkannt."); }
   const real=sc.measures.filter(m=>!m.end);
   $("pFrom").placeholder=real.length?real[0].n:"1"; $("pTo").placeholder=real.length?real[real.length-1].n:"";
@@ -5028,7 +5048,7 @@ function lyShow(q){
 function plPos(mi,beat,counting){
   const sc=SC(); if(!sc) return;
   const m=sc.measures[Math.min(mi,sc.measures.length-1)];
-  $("pPos").textContent=counting?"Einzählen …"+(PL.skipMsg||""):(m.end?"Ende":"Takt "+m.n+(m.pass>1?"′":"")+(beat?" · "+beat:""));
+  $("pPos").textContent=counting?"Einzählen …"+(PL.skipMsg||""):(m.end?"Ende":(m.verse!=null&&(sc.verses||0)>1?(m.verse+1)+". Strophe · ":"")+"Takt "+m.n+(m.pass>1&&m.verse==null?"′":"")+(beat?" · "+beat:""));
 }
 function plStop(keep){
   PL.on=false; clearInterval(PL.timer); cancelAnimationFrame(PL.raf);
@@ -5583,6 +5603,7 @@ function plReorder(){ const p=NL.cur; if(!p) return; plStop(); PL.paused=null; p
 $("pVow").onchange=e=>{ NL.cur.mix.vowels=e.target.checked; plSave(); if(PL.on) plStart(plPauseQ(),true); };
 $("pSung").onchange=e=>{ NL.cur.mix.sung=e.target.checked; plSave(); if(PL.on) plStart(plPauseQ(),true); };
 $("pRep").onchange=e=>{ NL.cur.mix.repeats=e.target.checked; plReorder(); };
+$("pVerse").onchange=e=>{ NL.cur.mix.strophe=e.target.value==="all"?null:+e.target.value; plReorder(); };
 $("pOrder").onchange=e=>{ NL.cur.mix.order=e.target.value.trim(); plReorder(); };
 $("pTempo").oninput=e=>{ NL.cur.mix.tempo=+e.target.value; plTempoLabel(); plSave(); };
 $("pTDown").onclick=()=>{ const mx=NL.cur&&NL.cur.mix; if(mx) plSetTempo(mx.tempo-5); };
@@ -6426,7 +6447,7 @@ body.songapp .secclose{display:none}
 </script>
 
 <script>
-const APP_BUILD=90;
+const APP_BUILD=91;
 if("serviceWorker" in navigator){ window.addEventListener("load",()=>navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).then(r=>{ try{ r.update(); }catch(e){} }).catch(()=>{})); }
 window.addEventListener("load",()=>{
   fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{
