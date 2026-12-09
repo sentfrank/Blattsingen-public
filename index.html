@@ -424,7 +424,7 @@ body.regopen{overflow:hidden}
   <span class="label">Kammerchor · Blattsingen · 8 Wochen · ca. 30 Min. täglich</span>
   <h1>Vom Blatt in acht Wochen</h1>
   <p class="lead">Ein Übeplan, der Gehör, Treffsicherheit und Rhythmus Woche für Woche aufbaut, und ein Trainer, der dir Tonleitern, Intervalle und kurze Lesemelodien direkt im Browser vorspielt.</p>
-  <span class="appver">App-Version S1.20.0 · 07.12.2026 · Strato (Build 91)</span>
+  <span class="appver">App-Version S1.20.1 · 09.12.2026 · Strato (Build 92)</span>
   <nav><a href="#routine">Tagesroutine</a><a href="#plan">8-Wochen-Plan</a><a href="#einsingen">Einsingen</a><a href="#trainer">Trainer</a><a href="#noten">Meine Noten</a><a href="#uebung">Übungsblätter</a><a href="#theorie">Theorie</a><a href="#material">Übematerial</a></nav>
 </header>
 
@@ -3973,7 +3973,8 @@ function parseMusicXML(text,DOMP){
           let ly=null; if(lyE){ const tx=kids(lyE,"text").map(t=>t.textContent).join(""); const sy=txt(lyE,"syllabic"); if(tx) ly=tx+((sy==="begin"||sy==="middle")?"-":""); }
           const lph=lyE&&lyE.getAttribute("ph");   // Aussprache aus dem Wörterbuch (vom Konverter)
           let lys=null; kids(E,"lyric").forEach(L=>{ const tx=kids(L,"text").map(t=>t.textContent).join(""); if(!tx) return; const sy=txt(L,"syllabic"); (lys||(lys={}))[L.getAttribute("number")||"1"]=tx+((sy==="begin"||sy==="middle")?"-":""); });
-          ev.push({off:start,d,m:12*(oct+1)+(STEP[st]||0)+alter,v:txt(E,"voice")||"1",ties,slurs,step:st,alt:alter,oct,ly,lph,lys});
+          const perc=/^(x|cross|slash)$/.test(txt(E,"notehead")||"");   // Kreuz-Notenkopf: Beatbox / Schlagwerk
+          ev.push({off:start,d,m:12*(oct+1)+(STEP[st]||0)+alter,v:txt(E,"voice")||"1",ties,slurs,step:st,alt:alter,oct,ly,lph,lys,perc});
         }
       });
       ms.push({len:Math.max(maxPos,pos),nom,ev,tempos,time,n:M.getAttribute("number"),fifths,div,rp});
@@ -4015,7 +4016,7 @@ function parseMusicXML(text,DOMP){
           return;
         }
         if(stop) delete slurOpen[e.v+":"+stop.n];
-        const n={q:start,d,m:e.m,s:e.step,a:e.alt,o:e.oct}; if(e.ly) n.t=e.ly; if(e.ly&&e.lph) n.ph=e.lph; if(e.lys) n.lys=e.lys; arr.push(n); prevOf[e.v]=n;
+        const n={q:start,d,m:e.m,s:e.step,a:e.alt,o:e.oct}; if(e.ly) n.t=e.ly; if(e.ly&&e.lph) n.ph=e.lph; if(e.lys) n.lys=e.lys; if(e.perc) n.perc=1; arr.push(n); prevOf[e.v]=n;
         if(e.ties.includes("start")) ties[key]=n;
         e.slurs.filter(x=>x.t==="start").forEach(x=>{ slurOpen[e.v+":"+x.n]=n; });
       });
@@ -4523,7 +4524,7 @@ function flTap(ev,pi){
 
 
 /* --- Übeansicht und Mitlese-Status --- */
-const APP_VERSION="S1.20.0 · 07.12.2026 · Strato (Build 91)";
+const APP_VERSION="S1.20.1 · 09.12.2026 · Strato (Build 92)";
 function flStateText(){
   const p=NL.cur; if(!p) return "";
   if(!p.pdf) return p.scoreXml?"Mitlesen in der Notenansicht: der aktuelle Takt ist markiert.":"Keine PDF zu diesem Stück – Mitlesen nicht möglich.";
@@ -4983,6 +4984,9 @@ function plTick(){
       // stumme Stimmen (z. B. die Orgel) gar nicht erst erzeugen: spart Rechenzeit, sonst stockt das Abspielen auf dem Handy
       if(plGainFor(i)<=0){ PL.idx[i]++; continue; }
       if(t>=ctx.currentTime-0.02&&pt.drum){ plDrum(n.m,Math.max(t,ctx.currentTime),PL.gains[i]); }
+      else if(t>=ctx.currentTime-0.02&&n.perc){   // Beatbox-Note: Klang nach der Silbe (bm = Bassdrum, pff/k = Snare, t/ts = Hi-Hat)
+        const sy=(n.t||"").toLowerCase().replace(/[^a-zäöü']/g,""), gm=/^(t|ts+|tsch|tk|ch)$/.test(sy)?42:/^(pf+|pffm|k|ku|kung|kch|tff|p|ps+)$/.test(sy)?38:/^(b|bm|bä|b'|bu|bung|bum|bd|d|dm|dn|du|dung|de|drrim|drrm|m)$/.test(sy)?36:(n.m<52?36:38);
+        plDrum(gm,Math.max(t,ctx.currentTime),PL.gains[i]); }
       else if(t>=ctx.currentTime-0.02){ const mm=n.m+12*(NL.cur.mix.parts[i].oct||0), tt=Math.max(t,ctx.currentTime);
         if(/^(klavier|piano)/i.test(pt.name||"")) plPiano(mm,tt,dur,PL.gains[i]);
         else if(NL.cur.mix.vowels&&sc.lyr){
@@ -6447,7 +6451,7 @@ body.songapp .secclose{display:none}
 </script>
 
 <script>
-const APP_BUILD=91;
+const APP_BUILD=92;
 if("serviceWorker" in navigator){ window.addEventListener("load",()=>navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).then(r=>{ try{ r.update(); }catch(e){} }).catch(()=>{})); }
 window.addEventListener("load",()=>{
   fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{
