@@ -424,7 +424,7 @@ body.regopen{overflow:hidden}
   <span class="label">Kammerchor · Blattsingen · 8 Wochen · ca. 30 Min. täglich</span>
   <h1>Vom Blatt in acht Wochen</h1>
   <p class="lead">Ein Übeplan, der Gehör, Treffsicherheit und Rhythmus Woche für Woche aufbaut, und ein Trainer, der dir Tonleitern, Intervalle und kurze Lesemelodien direkt im Browser vorspielt.</p>
-  <span class="appver">App-Version S1.20.1 · 09.12.2026 · Strato (Build 92)</span>
+  <span class="appver">App-Version S1.20.2 · 17.12.2026 · Strato (Build 93)</span>
   <nav><a href="#routine">Tagesroutine</a><a href="#plan">8-Wochen-Plan</a><a href="#einsingen">Einsingen</a><a href="#trainer">Trainer</a><a href="#noten">Meine Noten</a><a href="#uebung">Übungsblätter</a><a href="#theorie">Theorie</a><a href="#material">Übematerial</a></nav>
 </header>
 
@@ -4407,9 +4407,10 @@ async function nlRender(){
   $("pdfInfo").textContent=doc.numPages+(doc.numPages===1?" Seite":" Seiten")+" · Zoom "+Math.round(NL.zoom*100)+" %";
   for(let i=1;i<=doc.numPages;i++){
     const page=await doc.getPage(i); if(tok!==NL.renderToken) return;
+    if(i===1){ PG.on=[]; }
     const v1=page.getViewport({scale:1}), css=(w*NL.zoom)/v1.width, vp=page.getViewport({scale:css*dpr});
     const wrap=document.createElement("div"); wrap.className="pdfpage";
-    const cv=document.createElement("canvas"); cv.width=Math.floor(vp.width); cv.height=Math.floor(vp.height);
+    const cv=document.createElement("canvas"); cv.width=1; cv.height=1;   // Bildspeicher erst beim Zeichnen (pgDraw)
     cv.style.width=Math.floor(vp.width/dpr)+"px"; cv.style.height=Math.floor(vp.height/dpr)+"px";
     cv.setAttribute("aria-label","Notenseite "+i);
     const lab=document.createElement("span"); lab.className="pdfnum"; lab.textContent="Seite "+i+" / "+doc.numPages;
@@ -4417,9 +4418,32 @@ async function nlRender(){
     const pi=i-1; pw.addEventListener("click",ev=>flTap(ev,pi));
     wrap.append(pw,lab); box.appendChild(wrap); NL.pages[pi]=wrap;
     if(FL.last>=0&&flLayout()&&flLayout()[FL.last]&&flLayout()[FL.last].p===pi) flShow(FL.last,null,false);
-    try{ await page.render({canvasContext:cv.getContext("2d"),viewport:vp}).promise; }catch(e){}
+    cv._pg={page,vp,done:false}; pgObs(tok).observe(wrap);
+    if(i<=2) await pgDraw(pi);
     if(tok!==NL.renderToken) return;
   }
+}
+/* Seiten nur in der Nähe zeichnen: bei langen Stücken (30+ Seiten) läuft dem Handy sonst der Speicher voll
+   und Safari bricht beim Abspielen ab. Höchstens 6 Seiten gleichzeitig als Bild, weiter entfernte werden freigegeben. */
+const PG={on:[],obs:null,tok:0};
+function pgObs(tok){
+  if(PG.obs&&PG.tok===tok) return PG.obs;
+  try{ PG.obs&&PG.obs.disconnect(); }catch(e){} PG.on=[]; PG.tok=tok;
+  PG.obs=new IntersectionObserver(es=>es.forEach(en=>{ if(en.isIntersecting){ const i=(NL.pages||[]).indexOf(en.target); if(i>=0) pgDraw(i); } }),{rootMargin:"1200px 0px"});
+  return PG.obs;
+}
+async function pgDraw(i){
+  const w=NL.pages&&NL.pages[i]; if(!w) return; const cv=w.querySelector("canvas"), g=cv&&cv._pg; if(!g) return;
+  PG.on=PG.on.filter(x=>x!==i); PG.on.push(i);
+  while(PG.on.length>6){   // am weitesten entfernte Seite freigeben
+    let far=0; PG.on.forEach((x,k)=>{ if(Math.abs(x-i)>Math.abs(PG.on[far]-i)) far=k; });
+    const j=PG.on.splice(far,1)[0], c2=NL.pages[j]&&NL.pages[j].querySelector("canvas");
+    if(c2&&c2._pg&&c2._pg.done){ c2.width=1; c2.height=1; c2._pg.done=false; }
+  }
+  if(g.done||g.busy) return; g.busy=true;
+  try{ if(cv.width<2){ cv.width=Math.floor(g.vp.width); cv.height=Math.floor(g.vp.height); }
+    await g.page.render({canvasContext:cv.getContext("2d"),viewport:g.vp}).promise; g.done=PG.on.includes(i); if(!g.done){ cv.width=1; cv.height=1; } }
+  catch(e){} finally{ g.busy=false; }
 }
 
 
@@ -4524,7 +4548,7 @@ function flTap(ev,pi){
 
 
 /* --- Übeansicht und Mitlese-Status --- */
-const APP_VERSION="S1.20.1 · 09.12.2026 · Strato (Build 92)";
+const APP_VERSION="S1.20.2 · 17.12.2026 · Strato (Build 93)";
 function flStateText(){
   const p=NL.cur; if(!p) return "";
   if(!p.pdf) return p.scoreXml?"Mitlesen in der Notenansicht: der aktuelle Takt ist markiert.":"Keine PDF zu diesem Stück – Mitlesen nicht möglich.";
@@ -6451,7 +6475,7 @@ body.songapp .secclose{display:none}
 </script>
 
 <script>
-const APP_BUILD=92;
+const APP_BUILD=93;
 if("serviceWorker" in navigator){ window.addEventListener("load",()=>navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).then(r=>{ try{ r.update(); }catch(e){} }).catch(()=>{})); }
 window.addEventListener("load",()=>{
   fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.json()).then(j=>{
